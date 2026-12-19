@@ -122,21 +122,21 @@ def uniform_probs(lo: int, hi: int, elements: np.ndarray) -> np.ndarray: ...
 
 def mixture_sample(
     rng: Rng,
-    parts: Sequence[tuple[str, tuple[int, int] | tuple[int, SumTree] | UniformSet | Alias, float]],
+    parts: Sequence[tuple[str, tuple[int, int] | tuple[int, SumTree] | UniformSet | Alias | WindowMixture, float]],
     n: int,
 ) -> np.ndarray: ...
 def mixture_stratified_sample(
     rng: Rng,
-    parts: Sequence[tuple[str, tuple[int, int] | tuple[int, SumTree] | UniformSet | Alias, float]],
+    parts: Sequence[tuple[str, tuple[int, int] | tuple[int, SumTree] | UniformSet | Alias | WindowMixture, float]],
     n: int,
 ) -> np.ndarray: ...
 def mixture_sample_without_replacement(
     rng: Rng,
-    parts: Sequence[tuple[str, tuple[int, int] | tuple[int, SumTree] | UniformSet | Alias, float]],
+    parts: Sequence[tuple[str, tuple[int, int] | tuple[int, SumTree] | UniformSet | Alias | WindowMixture, float]],
     n: int,
 ) -> np.ndarray: ...
 def mixture_probs(
-    parts: Sequence[tuple[str, tuple[int, int] | tuple[int, SumTree] | UniformSet | Alias, float]],
+    parts: Sequence[tuple[str, tuple[int, int] | tuple[int, SumTree] | UniformSet | Alias | WindowMixture, float]],
     elements: np.ndarray,
 ) -> np.ndarray: ...
 def proportional_probs(lo: int, tree: SumTree, elements: np.ndarray) -> np.ndarray: ...

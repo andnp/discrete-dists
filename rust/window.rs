@@ -10,7 +10,7 @@ type WindowSpec = (f64, f64, Option<f64>, f64);
 
 #[pyclass(module = "discrete_dists.rust")]
 pub struct WindowMixture {
-    inner: CoreWindowMixture,
+    pub(crate) inner: CoreWindowMixture,
 }
 
 #[pymethods]

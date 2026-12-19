@@ -16,11 +16,17 @@ from discrete_dists.rust import (
     mixture_stratified_sample,
 )
 from discrete_dists.rust import UniformSet as _RustUniformSet
+from discrete_dists.rust import WindowMixture as _RustWindowMixture
 from discrete_dists.uniform import Uniform
 from discrete_dists.uniform_set import UniformSet
 from discrete_dists.utils.SumTree import SumTree
+from discrete_dists.window import WindowMixture
 
-_Part = tuple[str, tuple[int, int] | tuple[int, SumTree] | _RustUniformSet | _RustAlias, float]
+_Part = tuple[
+    str,
+    tuple[int, int] | tuple[int, SumTree] | _RustUniformSet | _RustAlias | _RustWindowMixture,
+    float,
+]
 
 
 @dataclass
@@ -35,7 +41,7 @@ class SubDistribution:
 
 def _unsupported(d: Distribution) -> TypeError:
     return TypeError(
-        "MixtureDistribution supports only Uniform, UniformSet, Alias and Proportional sub-distributions, "
+        "MixtureDistribution supports only Uniform, UniformSet, Alias, WindowMixture and Proportional sub-distributions, "
         f"got {type(d).__name__}"
     )
 
@@ -55,7 +61,7 @@ class MixtureDistribution(Distribution):
         self._weights = np.array([sub.p for sub in dists])
 
         for d in self.dists:
-            if not isinstance(d, (Proportional, Uniform, UniformSet, Alias)):
+            if not isinstance(d, (Proportional, Uniform, UniformSet, Alias, WindowMixture)):
                 raise _unsupported(d)
 
         assert np.isclose(self._weights.sum(), 1)
@@ -113,6 +119,8 @@ class MixtureDistribution(Distribution):
                 parts.append(("uniform_set", d._inner, float(w)))
             elif isinstance(d, Alias):
                 parts.append(("alias", d._inner, float(w)))
+            elif isinstance(d, WindowMixture):
+                parts.append(("window", d._inner, float(w)))
             else:
                 raise _unsupported(d)
 
@@ -123,7 +131,7 @@ class MixtureDistribution(Distribution):
         Update the the proportion values for a given set
         of elements. This changes the shape of the distribution.
 
-        UniformSet and Alias parts have no updatable weights, so they are left unchanged.
+        UniformSet, Alias and WindowMixture parts are left unchanged; update WindowMixture parts through their own methods.
         """
         for d in self.dists:
             if isinstance(d, Proportional):
