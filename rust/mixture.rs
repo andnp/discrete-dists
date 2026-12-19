@@ -3,9 +3,10 @@ use crate::rng::Rng;
 use crate::uniform::uniform;
 use crate::uniform_set::UniformSet;
 use crate::utils::sumtree::{to_py_err, SumTree};
+use crate::window::WindowMixture;
 use discrete_dists_core::{
     mixture, Alias as CoreAlias, Distribution, Proportional, Tree, TreeError, Uniform,
-    UniformSet as CoreUniformSet,
+    UniformSet as CoreUniformSet, WindowMixture as CoreWindowMixture,
 };
 use numpy::{PyArray1, PyReadonlyArray1, ToPyArray};
 use pyo3::exceptions::PyValueError;
@@ -17,6 +18,7 @@ enum Source<'py> {
     Proportional(i64, PyRef<'py, SumTree>),
     UniformSet(PyRef<'py, UniformSet>),
     Alias(PyRef<'py, Alias>),
+    Window(PyRef<'py, WindowMixture>),
 }
 
 enum Part<'a> {
@@ -24,6 +26,7 @@ enum Part<'a> {
     Proportional(Proportional<&'a Tree>),
     UniformSet(&'a CoreUniformSet),
     Alias(&'a CoreAlias),
+    Window(&'a CoreWindowMixture),
 }
 
 impl Part<'_> {
@@ -33,6 +36,7 @@ impl Part<'_> {
             Part::Proportional(p) => p,
             Part::UniformSet(s) => *s,
             Part::Alias(a) => *a,
+            Part::Window(m) => *m,
         }
     }
 }
@@ -53,6 +57,7 @@ fn parse_sources<'py>(parts: &Bound<'py, PyList>) -> PyResult<Vec<(Source<'py>, 
                 }
                 "uniform_set" => Source::UniformSet(payload.extract()?),
                 "alias" => Source::Alias(payload.extract()?),
+                "window" => Source::Window(payload.extract()?),
                 other => {
                     return Err(PyValueError::new_err(format!(
                         "unknown mixture part kind {other:?}"
@@ -81,6 +86,7 @@ fn with_parts<R>(
                 }
                 Source::UniformSet(set) => Part::UniformSet(&set.inner),
                 Source::Alias(alias) => Part::Alias(&alias.inner),
+                Source::Window(window) => Part::Window(&window.inner),
             };
 
             (part, *weight)
