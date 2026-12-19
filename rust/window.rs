@@ -42,6 +42,11 @@ impl WindowMixture {
     }
 
     #[getter]
+    fn masses(&self) -> Vec<f64> {
+        self.inner.masses()
+    }
+
+    #[getter]
     fn is_defunct(&self) -> bool {
         self.inner.is_defunct()
     }

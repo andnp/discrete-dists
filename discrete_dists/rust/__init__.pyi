@@ -98,6 +98,7 @@ class WeightedReservoir:
 class WindowMixture:
     cursor: float
     counts: list[int]
+    masses: list[float]
     is_defunct: bool
 
     def __new__(cls, size: int, windows: Sequence[tuple[float, float, float | None, float]], cursor: float): ...
