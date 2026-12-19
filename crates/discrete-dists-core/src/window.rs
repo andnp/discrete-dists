@@ -349,6 +349,21 @@ impl WindowMixture {
         Ok(())
     }
 
+    /// Undecayed weight of each element; 0 for elements not inserted.
+    pub fn weights(&self, elements: &[i64]) -> Result<Vec<f64>, TreeError> {
+        elements
+            .iter()
+            .map(|&element| {
+                let e = self.checked_element(element)?;
+                Ok(if self.stamps[e].is_nan() {
+                    0.0
+                } else {
+                    self.weights[e]
+                })
+            })
+            .collect()
+    }
+
     pub fn advance(&mut self, to: f64) -> Result<(), TreeError> {
         if !to.is_finite() || to < self.cursor {
             return Err(invalid(format!(
