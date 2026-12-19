@@ -142,7 +142,7 @@ impl WindowMixture {
             windows,
             anchors: vec![f64::NAN; k],
             boundaries,
-            stamps: vec![0.0; n],
+            stamps: vec![f64::NAN; n],
             weights: vec![0.0; n],
             members: vec![0; n],
             counts: vec![0; k],
@@ -312,6 +312,7 @@ impl WindowMixture {
             let e = element as usize;
             self.generations[e] += 1;
             self.set_membership(e, 0)?;
+            self.stamps[e] = f64::NAN;
         }
 
         Ok(())
