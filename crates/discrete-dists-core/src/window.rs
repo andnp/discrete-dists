@@ -364,6 +364,18 @@ impl WindowMixture {
             .collect()
     }
 
+    /// Total weight in each window, decayed to the cursor.
+    pub fn masses(&self) -> Vec<f64> {
+        iter::zip(&self.windows, iter::zip(&self.trees, &self.anchors))
+            .map(|(w, (tree, &anchor))| match w.half_life {
+                Some(half_life) if !anchor.is_nan() => {
+                    tree.total() * ((anchor - self.cursor) / half_life).exp2()
+                }
+                _ => tree.total(),
+            })
+            .collect()
+    }
+
     pub fn advance(&mut self, to: f64) -> Result<(), TreeError> {
         if !to.is_finite() || to < self.cursor {
             return Err(invalid(format!(
