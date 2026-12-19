@@ -68,6 +68,10 @@ class WindowMixture(Distribution):
             np.asarray(weights, dtype=np.float64),
         )
 
+    def weights(self, elements) -> np.ndarray:
+        """Undecayed weight of each element; 0 for elements not inserted."""
+        return self._inner.weights(as_elements(elements))
+
     def advance(self, to: float) -> None:
         self._inner.advance(float(to))
 

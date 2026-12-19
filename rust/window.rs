@@ -81,6 +81,19 @@ impl WindowMixture {
             .map_err(to_py_err)
     }
 
+    pub fn weights<'py>(
+        &self,
+        elements: PyReadonlyArray1<i64>,
+        py: Python<'py>,
+    ) -> PyResult<Bound<'py, PyArray1<f64>>> {
+        let elements = contiguous(&elements);
+        let out = py
+            .detach(|| self.inner.weights(&elements))
+            .map_err(to_py_err)?;
+
+        Ok(out.to_pyarray(py))
+    }
+
     pub fn advance(&mut self, to: f64, py: Python<'_>) -> PyResult<()> {
         py.detach(|| self.inner.advance(to)).map_err(to_py_err)
     }
