@@ -48,6 +48,11 @@ class WindowMixture(Distribution):
         return self._inner.counts
 
     @property
+    def masses(self) -> list[float]:
+        """Total weight in each window, decayed to the cursor."""
+        return self._inner.masses
+
+    @property
     def is_defunct(self) -> bool:
         return self._inner.is_defunct
 
