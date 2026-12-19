@@ -478,6 +478,13 @@ mod tests {
         out
     }
 
+    fn assert_close(actual: &[f64], expected: &[f64]) {
+        assert_eq!(actual.len(), expected.len());
+        for (a, e) in actual.iter().zip(expected) {
+            assert!((a - e).abs() < 1e-12, "got {a}, expected {e}");
+        }
+    }
+
     #[test]
     fn new_rejects_window_count_outside_one_to_sixty_four() {
         let windows = |n| (0..n).map(|_| window(0.0, 1.0, 1.0)).collect::<Vec<_>>();
@@ -795,10 +802,94 @@ mod tests {
         assert!((probs[1] - 1.0).abs() <= 1e-12);
     }
 
+    #[test]
+    fn update_keeps_stamp_so_element_still_crosses_on_time() {
+        let mut mixture = WindowMixture::new(
+            2,
+            vec![window(0.0, 10.0, 0.5), window(10.0, f64::INFINITY, 0.5)],
+            0.0,
+        )
+        .unwrap();
+        mixture.insert(&[0, 1], &[0.0, 0.0], &[1.0, 1.0]).unwrap();
+
+        mixture.advance(5.0).unwrap();
+        mixture.update(&[0], &[3.0]).unwrap();
+        assert_close(&probs_of(&mixture, 2), &[0.75, 0.25]);
+
+        mixture.advance(10.0).unwrap();
+        assert_eq!(mixture.counts(), &[0, 2]);
+    }
+
+    #[test]
+    fn update_ignores_elements_not_inserted() {
+        let mut mixture =
+            WindowMixture::new(2, vec![window(0.0, f64::INFINITY, 1.0)], 0.0).unwrap();
+        mixture.insert(&[0], &[0.0], &[1.0]).unwrap();
+        mixture.remove(&[0]).unwrap();
+
+        mixture.update(&[0, 1], &[2.0, 2.0]).unwrap();
+        assert_eq!(mixture.weights(&[0, 1]).unwrap(), [0.0, 0.0]);
+        assert_eq!(mixture.counts(), &[0]);
+        assert!(mixture.is_defunct());
+    }
+
+    #[test]
+    fn update_rejects_bad_batch_without_changing_state() {
+        let mut mixture =
+            WindowMixture::new(4, vec![window(0.0, f64::INFINITY, 1.0)], 0.0).unwrap();
+        mixture.insert(&[0, 1], &[0.0, 0.0], &[1.0, 1.0]).unwrap();
+        let before = probs_of(&mixture, 4);
+
+        assert_eq!(
+            mixture.update(&[0, 1], &[2.0]),
+            Err(TreeError::LengthMismatch { idxs: 2, values: 1 })
+        );
+        assert_eq!(
+            mixture.update(&[0, 4], &[2.0, 2.0]),
+            Err(TreeError::IndexOutOfBounds { idx: 4, size: 4 })
+        );
+        assert_eq!(
+            mixture.update(&[0], &[-1.0]),
+            Err(TreeError::NegativeWeight {
+                idx: 0,
+                value: -1.0
+            })
+        );
+        assert!(matches!(
+            mixture.update(&[0], &[f64::NAN]),
+            Err(TreeError::NonFiniteWeight { idx: 0, .. })
+        ));
+        assert_eq!(
+            mixture.weights(&[0, 1, 2, 3]).unwrap(),
+            [1.0, 1.0, 0.0, 0.0]
+        );
+        assert_eq!(probs_of(&mixture, 4), before);
+    }
+
+    #[test]
+    fn masses_decay_with_cursor() {
+        let mut decayed =
+            WindowMixture::new(2, vec![decaying(0.0, f64::INFINITY, 2.0, 1.0)], 0.0).unwrap();
+        decayed.insert(&[0], &[0.0], &[4.0]).unwrap();
+        assert_eq!(decayed.masses(), [4.0]);
+
+        decayed.advance(2.0).unwrap();
+        assert_close(&decayed.masses(), &[2.0]);
+
+        decayed.advance(6.0).unwrap();
+        assert_close(&decayed.masses(), &[0.5]);
+
+        let mut plain = WindowMixture::new(2, vec![window(0.0, f64::INFINITY, 1.0)], 0.0).unwrap();
+        plain.insert(&[0, 1], &[0.0, 0.0], &[1.5, 2.5]).unwrap();
+        plain.advance(6.0).unwrap();
+        assert_eq!(plain.masses(), [4.0]);
+    }
+
     #[derive(Clone, Debug)]
     enum Op {
         Insert(i64, f64, f64),
         Remove(i64),
+        Update(i64, f64),
         Advance(f64),
     }
 
@@ -827,6 +918,7 @@ mod tests {
                 (0..i64::from(size), quarters(-40, 40), quarters(0, 8))
                     .prop_map(|(e, s, w)| Op::Insert(e, s, w)),
                 (0..i64::from(size)).prop_map(Op::Remove),
+                (0..i64::from(size), quarters(0, 8)).prop_map(|(e, w)| Op::Update(e, w)),
                 quarters(0, 40).prop_map(Op::Advance),
             ];
             let windows = vec(window_spec(), 1..=4)
@@ -870,15 +962,19 @@ mod tests {
                 .collect()
         }
 
-        fn probs(&self) -> Vec<f64> {
-            let k_total = self.windows.len();
-            let mass: Vec<f64> = (0..k_total)
+        fn masses(&self) -> Vec<f64> {
+            (0..self.windows.len())
                 .map(|k| {
                     self.members(k)
                         .map(|(stamp, w)| self.value(k, stamp, w))
                         .sum()
                 })
-                .collect();
+                .collect()
+        }
+
+        fn probs(&self) -> Vec<f64> {
+            let k_total = self.windows.len();
+            let mass = self.masses();
             let live_p: f64 = (0..k_total)
                 .filter(|&k| mass[k] > 0.0)
                 .map(|k| self.windows[k].p)
@@ -899,7 +995,7 @@ mod tests {
 
     proptest! {
         #[test]
-        fn probs_and_counts_match_naive_model((size, windows, ops) in case()) {
+        fn probs_counts_and_masses_match_naive_model((size, windows, ops) in case()) {
             let mut mixture = WindowMixture::new(size, windows.clone(), 0.0).unwrap();
             let mut model = Model {
                 windows,
@@ -918,6 +1014,12 @@ mod tests {
                         mixture.remove(&[e]).unwrap();
                         model.live[e as usize] = None;
                     }
+                    Op::Update(e, w) => {
+                        mixture.update(&[e], &[w]).unwrap();
+                        if let Some((stamp, _)) = model.live[e as usize] {
+                            model.live[e as usize] = Some((stamp, w));
+                        }
+                    }
                     Op::Advance(dt) => {
                         model.cursor += dt;
                         mixture.advance(model.cursor).unwrap();
@@ -932,6 +1034,23 @@ mod tests {
                 }
                 let expected_counts = model.counts();
                 prop_assert_eq!(mixture.counts(), expected_counts.as_slice());
+
+                let actual_masses = mixture.masses();
+                let expected_masses = model.masses();
+                prop_assert_eq!(actual_masses.len(), expected_masses.len());
+                for (k, (a, e)) in actual_masses.iter().zip(&expected_masses).enumerate() {
+                    prop_assert!(
+                        (a - e).abs() <= 1e-9 * e.abs().max(1.0),
+                        "window {k}: got {a}, expected {e}"
+                    );
+                }
+
+                let expected_weights: Vec<f64> = model
+                    .live
+                    .iter()
+                    .map(|slot| slot.map_or(0.0, |(_, w)| w))
+                    .collect();
+                prop_assert_eq!(mixture.weights(&elements).unwrap(), expected_weights);
             }
         }
     }
