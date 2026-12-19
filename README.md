@@ -125,6 +125,14 @@ for step in range(5000):
 print(m.sample(rng, 100))
 ```
 
+`update` changes an element's weight but keeps its stamp, so the element still leaves its window on schedule. `weights` reads the undecayed weights back, and `masses` gives the decayed total per window at the cursor. A `WindowMixture` can also be a `SubDistribution` of a `MixtureDistribution`, for example to blend a base channel with a boundary channel.
+
+```python
+m.update([4999], [2.0])   # keeps step 4999's stamp
+m.weights([4999])         # array([2.])
+m.masses                  # decayed weight per window
+```
+
 ## Edge cases and contracts
 
 - `probs()` returns `0` outside support.
