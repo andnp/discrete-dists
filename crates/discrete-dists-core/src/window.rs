@@ -318,6 +318,37 @@ impl WindowMixture {
         Ok(())
     }
 
+    /// Sets the weights of inserted elements, keeping their stamps; elements not inserted are ignored.
+    pub fn update(&mut self, elements: &[i64], weights: &[f64]) -> Result<(), TreeError> {
+        if weights.len() != elements.len() {
+            return Err(TreeError::LengthMismatch {
+                idxs: elements.len(),
+                values: weights.len(),
+            });
+        }
+        for (&element, &weight) in iter::zip(elements, weights) {
+            self.checked_element(element)?;
+            Tree::validate_weight(element, weight)?;
+        }
+
+        for (&element, &weight) in iter::zip(elements, weights) {
+            let e = element as usize;
+            if self.stamps[e].is_nan() {
+                continue;
+            }
+            self.weights[e] = weight;
+            let mut members = self.members[e];
+            while members != 0 {
+                let k = members.trailing_zeros() as usize;
+                members &= members - 1;
+                let value = self.value_in(k, e);
+                self.trees[k].update_single(element, value)?;
+            }
+        }
+
+        Ok(())
+    }
+
     pub fn advance(&mut self, to: f64) -> Result<(), TreeError> {
         if !to.is_finite() || to < self.cursor {
             return Err(invalid(format!(
