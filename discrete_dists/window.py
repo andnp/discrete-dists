@@ -61,6 +61,13 @@ class WindowMixture(Distribution):
     def remove(self, elements) -> None:
         self._inner.remove(as_elements(elements))
 
+    def update(self, elements, weights) -> None:
+        """Set the weights of inserted elements, keeping their stamps; elements not inserted are ignored."""
+        self._inner.update(
+            as_elements(elements),
+            np.asarray(weights, dtype=np.float64),
+        )
+
     def advance(self, to: float) -> None:
         self._inner.advance(float(to))
 
