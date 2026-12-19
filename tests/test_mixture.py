@@ -7,6 +7,7 @@ from discrete_dists.mixture import MixtureDistribution, SubDistribution
 from discrete_dists.proportional import Proportional
 from discrete_dists.uniform import Uniform
 from discrete_dists.uniform_set import UniformSet
+from discrete_dists.window import Window, WindowMixture
 
 
 class Custom(Distribution):
@@ -293,3 +294,60 @@ def test_defunct_alias_part_is_excluded_from_probs():
 
     assert m.is_defunct is False
     np.testing.assert_allclose(m.probs(np.arange(3)), [1 / 3, 1 / 3, 1 / 3])
+
+
+def test_window_parts_mix_probs_by_share():
+    base = WindowMixture(4, [Window(half_life=10.0)])
+    base.insert([0, 1, 2, 3], [0.0] * 4, [1.0] * 4)
+    boundary = WindowMixture(4, [Window(half_life=10.0)])
+    boundary.insert([3], [0.0], [1.0])
+    m = MixtureDistribution([
+        SubDistribution(base, p=0.75),
+        SubDistribution(boundary, p=0.25),
+    ])
+
+    np.testing.assert_allclose(m.probs(np.arange(4)), [0.1875, 0.1875, 0.1875, 0.4375])
+
+
+def test_empty_window_part_hands_its_share_to_base():
+    base = WindowMixture(4, [Window(half_life=10.0)])
+    base.insert([0, 1, 2, 3], [0.0] * 4, [1.0] * 4)
+    boundary = WindowMixture(4, [Window(half_life=10.0)])
+    m = MixtureDistribution([
+        SubDistribution(base, p=0.75),
+        SubDistribution(boundary, p=0.25),
+    ])
+
+    np.testing.assert_allclose(m.probs(np.arange(4)), base.probs(np.arange(4)))
+    assert len(m.sample(Rng(0), 10)) == 10
+
+
+def test_samples_match_probs_with_window_part(rng):
+    base = WindowMixture(4, [Window(half_life=10.0)])
+    base.insert([0, 1, 2, 3], [0.0] * 4, [1.0] * 4)
+    boundary = WindowMixture(4, [Window(half_life=10.0)])
+    boundary.insert([3], [0.0], [1.0])
+    m = MixtureDistribution([
+        SubDistribution(base, p=0.75),
+        SubDistribution(boundary, p=0.25),
+    ])
+
+    data = m.sample(rng, 20000)
+    empirical = np.bincount(data, minlength=4) / len(data)
+
+    assert np.allclose(empirical, m.probs(np.arange(4)), atol=0.02)
+
+
+def test_probs_see_window_part_update_without_restamping():
+    base = WindowMixture(4, [Window(half_life=10.0)])
+    base.insert([0, 1, 2, 3], [0.0] * 4, [1.0] * 4)
+    boundary = WindowMixture(4, [Window(half_life=10.0)])
+    boundary.insert([2, 3], [0.0, 0.0], [1.0, 1.0])
+    m = MixtureDistribution([
+        SubDistribution(base, p=0.75),
+        SubDistribution(boundary, p=0.25),
+    ])
+    np.testing.assert_allclose(m.probs(np.arange(4)), [0.1875, 0.1875, 0.3125, 0.3125])
+
+    boundary.update([3], [3.0])
+    np.testing.assert_allclose(m.probs(np.arange(4)), [0.1875, 0.1875, 0.25, 0.375])
