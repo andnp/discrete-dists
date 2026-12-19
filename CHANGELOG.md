@@ -1,3 +1,19 @@
+## 2.1.0 (2026-12-19)
+
+### Feat
+
+- **bindings**: allow WindowMixture in MixtureDistribution
+- **bindings**: expose WindowMixture.masses to Python
+- **bindings**: expose WindowMixture.weights to Python
+- **bindings**: expose WindowMixture.update to Python
+- **core**: report each window's decayed mass
+- **core**: read window element weights
+- **core**: reweight window elements without restamping
+
+### Refactor
+
+- **core**: stamp uninserted window elements with NaN
+
 ## 2.0.0 (2026-10-18)
 
 ### BREAKING CHANGE
