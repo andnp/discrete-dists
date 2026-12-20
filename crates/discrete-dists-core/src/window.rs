@@ -1139,7 +1139,16 @@ mod tests {
             })
     }
 
-    fn case() -> impl Strategy<Value = (u32, Vec<Window>, Vec<Op>)> {
+    fn share_rule() -> impl Strategy<Value = ShareRule> {
+        prop_oneof![
+            Just(ShareRule::Fixed),
+            Just(ShareRule::CappedByUniform),
+            quarters(1, 16).prop_map(|min_count| ShareRule::Ramp { min_count }),
+            quarters(0, 4).prop_map(|alpha| ShareRule::Power { alpha }),
+        ]
+    }
+
+    fn case() -> impl Strategy<Value = (u32, Vec<Window>, ShareRule, Vec<Op>)> {
         (1u32..=8).prop_flat_map(|size| {
             let op = prop_oneof![
                 (0..i64::from(size), quarters(-40, 40), quarters(0, 8))
@@ -1150,13 +1159,14 @@ mod tests {
             ];
             let windows = vec(window_spec(), 1..=4)
                 .prop_filter("needs positive mass", |ws| ws.iter().any(|w| w.p > 0.0));
-            (Just(size), windows, vec(op, 0..=60))
+            (Just(size), windows, share_rule(), vec(op, 0..=60))
         })
     }
 
     // Brute-force reference: recomputes every window's members and mass from scratch.
     struct Model {
         windows: Vec<Window>,
+        share: ShareRule,
         cursor: f64,
         live: Vec<Option<(f64, f64)>>,
     }
@@ -1199,20 +1209,63 @@ mod tests {
                 .collect()
         }
 
+        // Each window's share straight from the rule's definition, normalized over windows with mass.
+        fn shares(&self) -> Vec<f64> {
+            let mass = self.masses();
+            let counts = self.counts();
+            let live: Vec<usize> = (0..self.windows.len()).filter(|&k| mass[k] > 0.0).collect();
+            let p_total: f64 = live.iter().map(|&k| self.windows[k].p).sum();
+            let n_total = live.iter().map(|&k| counts[k]).sum::<u64>() as f64;
+            if p_total <= 0.0 {
+                return vec![0.0; self.windows.len()];
+            }
+            let fixed = |k: usize| self.windows[k].p / p_total;
+            let uniform = |k: usize| counts[k] as f64 / n_total;
+
+            let mut raw = vec![0.0; self.windows.len()];
+            for &k in &live {
+                let n = counts[k] as f64;
+                raw[k] = match self.share {
+                    ShareRule::Fixed => fixed(k),
+                    ShareRule::Ramp { min_count } => fixed(k) * (n / min_count).min(1.0),
+                    ShareRule::Power { alpha } => fixed(k) * n.powf(alpha),
+                    ShareRule::CappedByUniform => fixed(k).min(uniform(k)),
+                };
+            }
+            if self.share == ShareRule::CappedByUniform {
+                let uncapped: Vec<usize> = live
+                    .iter()
+                    .copied()
+                    .filter(|&k| uniform(k) >= fixed(k))
+                    .collect();
+                let freed = 1.0 - raw.iter().sum::<f64>();
+                let uncapped_p: f64 = uncapped.iter().map(|&k| fixed(k)).sum();
+                // Windows with p = 0 take none of the freed share, even when nothing else can.
+                if uncapped_p > 0.0 {
+                    for k in uncapped {
+                        raw[k] += freed * fixed(k) / uncapped_p;
+                    }
+                }
+            }
+
+            let total: f64 = raw.iter().sum();
+            if total <= 0.0 {
+                return vec![0.0; raw.len()];
+            }
+            raw.iter().map(|r| r / total).collect()
+        }
+
         fn probs(&self) -> Vec<f64> {
             let k_total = self.windows.len();
             let mass = self.masses();
-            let live_p: f64 = (0..k_total)
-                .filter(|&k| mass[k] > 0.0)
-                .map(|k| self.windows[k].p)
-                .sum();
+            let shares = self.shares();
 
             self.live
                 .iter()
                 .map(|slot| match *slot {
-                    Some((stamp, w)) if live_p > 0.0 => (0..k_total)
-                        .filter(|&k| mass[k] > 0.0 && self.in_window(k, stamp))
-                        .map(|k| self.windows[k].p / live_p * self.value(k, stamp, w) / mass[k])
+                    Some((stamp, w)) => (0..k_total)
+                        .filter(|&k| shares[k] > 0.0 && self.in_window(k, stamp))
+                        .map(|k| shares[k] * self.value(k, stamp, w) / mass[k])
                         .sum(),
                     _ => 0.0,
                 })
@@ -1222,10 +1275,14 @@ mod tests {
 
     proptest! {
         #[test]
-        fn probs_counts_and_masses_match_naive_model((size, windows, ops) in case()) {
-            let mut mixture = WindowMixture::new(size, windows.clone(), 0.0).unwrap();
+        fn probs_counts_and_masses_match_naive_model((size, windows, share, ops) in case()) {
+            let mut mixture = WindowMixture::new(size, windows.clone(), 0.0)
+                .unwrap()
+                .with_share(share)
+                .unwrap();
             let mut model = Model {
                 windows,
+                share,
                 cursor: 0.0,
                 live: vec![None; size as usize],
             };
@@ -1261,6 +1318,10 @@ mod tests {
                 }
                 let expected_counts = model.counts();
                 prop_assert_eq!(mixture.counts(), expected_counts.as_slice());
+
+                for (k, (a, e)) in mixture.shares().iter().zip(model.shares()).enumerate() {
+                    prop_assert!((a - e).abs() <= 1e-12, "window {k}: share {a}, expected {e}");
+                }
 
                 let actual_masses = mixture.masses();
                 let expected_masses = model.masses();
