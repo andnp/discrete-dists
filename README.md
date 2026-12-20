@@ -141,12 +141,21 @@ By default each window draws its fixed share `p`. Pass `share=` to scale shares 
 | `CappedByUniform()` | `min(p, n / N)` over the `N` members of all windows; the freed share goes to the other windows in proportion to `p` |
 | `Ramp(min_count)` | `p * min(1, n / min_count)`, a cold-start ramp for sparse windows |
 | `Power(alpha)` | `p * n ** alpha`, from `p` at `alpha = 0` to proportional to `n` at `alpha = 1` |
+| `FloorFirst()` | `max(p, n / N)` for the first window; the others split the rest in proportion to `p` |
 
 ```python
 from discrete_dists import CappedByUniform
 
 m = WindowMixture(10_000, [Window(0, 1000, p=0.75), Window(1000, np.inf, p=0.25)], share=CappedByUniform())
 m.shares                  # current share of each window
+```
+
+With two windows `CappedByUniform` is always uniform: whichever window is capped, the other takes the rest. For a recency floor use `FloorFirst` with the recent window first. It draws uniformly while the recent window holds more than `p` of the members, then holds the recent window at `p`:
+
+```python
+from discrete_dists import FloorFirst
+
+m = WindowMixture(10_000, [Window(0, 120, p=0.25), Window(120, np.inf, p=0.75)], share=FloorFirst())
 ```
 
 ## Edge cases and contracts
