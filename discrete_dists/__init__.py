@@ -11,6 +11,7 @@ from discrete_dists.uniform_set import UniformSet
 from discrete_dists.window import (
     CappedByUniform,
     Fixed,
+    FloorFirst,
     Power,
     Ramp,
     ShareRule,
@@ -24,6 +25,7 @@ __all__ = [
     "Categorical",
     "Distribution",
     "Fixed",
+    "FloorFirst",
     "MixtureDistribution",
     "Power",
     "Prioritized",
