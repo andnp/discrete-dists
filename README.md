@@ -133,6 +133,22 @@ m.weights([4999])         # array([2.])
 m.masses                  # decayed weight per window
 ```
 
+By default each window draws its fixed share `p`. Pass `share=` to scale shares by each window's member count `n`; shares are always renormalized over the windows that hold weight.
+
+| Rule | Share of a window |
+| --- | --- |
+| `Fixed()` | `p` |
+| `CappedByUniform()` | `min(p, n / N)` over the `N` members of all windows; the freed share goes to the other windows in proportion to `p` |
+| `Ramp(min_count)` | `p * min(1, n / min_count)`, a cold-start ramp for sparse windows |
+| `Power(alpha)` | `p * n ** alpha`, from `p` at `alpha = 0` to proportional to `n` at `alpha = 1` |
+
+```python
+from discrete_dists import CappedByUniform
+
+m = WindowMixture(10_000, [Window(0, 1000, p=0.75), Window(1000, np.inf, p=0.25)], share=CappedByUniform())
+m.shares                  # current share of each window
+```
+
 ## Edge cases and contracts
 
 - `probs()` returns `0` outside support.
