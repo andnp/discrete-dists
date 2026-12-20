@@ -1,7 +1,7 @@
 use crate::rng::Rng;
 use crate::utils::sumtree::{contiguous, to_py_err};
 use bincode::serde::{decode_from_slice, encode_to_vec};
-use discrete_dists_core::{Distribution, Window, WindowMixture as CoreWindowMixture};
+use discrete_dists_core::{Distribution, ShareRule, Window, WindowMixture as CoreWindowMixture};
 use numpy::{PyArray1, PyReadonlyArray1, ToPyArray};
 use pyo3::exceptions::PyValueError;
 use pyo3::{prelude::*, types::PyBytes};
@@ -163,7 +163,12 @@ impl WindowMixture {
     }
 
     pub fn __setstate__<'py>(&mut self, state: Bound<'py, PyBytes>) -> PyResult<()> {
-        let (inner, _) = decode_from_slice(state.as_bytes(), bincode::config::standard())
+        let config = bincode::config::standard();
+        let state = state.as_bytes();
+        // States pickled before share rules end where the rule would start; they used `Fixed`.
+        let fixed = encode_to_vec(ShareRule::Fixed, config).expect("a unit variant encodes");
+        let (inner, _) = decode_from_slice(state, config)
+            .or_else(|_| decode_from_slice(&[state, &fixed].concat(), config))
             .map_err(|e| PyValueError::new_err(format!("invalid WindowMixture state: {e}")))?;
         self.inner = inner;
         Ok(())

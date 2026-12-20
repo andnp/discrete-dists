@@ -21,7 +21,7 @@ pub use reservoir::{Offer, WeightedReservoir};
 pub use rng::Rng;
 pub use segment::{Combine, Max, Min, SegmentTree};
 pub use uniform_set::UniformSet;
-pub use window::{Window, WindowMixture};
+pub use window::{ShareRule, Window, WindowMixture};
 
 // Renormalize when the multiplier leaves this range, so stored weights stay far from overflow and underflow.
 const SCALE_MIN: f64 = 1e-100;
