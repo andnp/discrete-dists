@@ -7,6 +7,7 @@ import pytest
 from discrete_dists import (
     CappedByUniform,
     Fixed,
+    FloorFirst,
     Power,
     Ramp,
     Rng,
@@ -202,6 +203,42 @@ def test_capped_by_uniform_takes_share_back_as_window_fills():
 
     m.insert([5, 6, 7], [0.0] * 3, [1.0] * 3)
     assert np.allclose(m.shares, [0.5, 0.5])
+
+
+def _recent_and_old(n_old: int):
+    m = WindowMixture(
+        120 + n_old,
+        [Window(0, 120, p=0.25), Window(120, np.inf, p=0.75)],
+        share=FloorFirst(),
+    )
+    m.insert(np.arange(120), np.zeros(120), np.ones(120))
+    m.insert(np.arange(120, 120 + n_old), np.full(n_old, -120.0), np.ones(n_old))
+    return m
+
+
+def test_floor_first_stays_uniform_while_recent_window_exceeds_its_share():
+    """
+    With 120 of 250 members recent, the recent window's uniform share 0.48 beats its
+    target 0.25, so every member is drawn alike.
+    """
+    m = _recent_and_old(130)
+
+    assert m.share == FloorFirst()
+    assert np.allclose(m.shares, [0.48, 0.52])
+    assert np.allclose(m.probs(np.arange(250)), 1 / 250)
+
+
+def test_floor_first_holds_recent_window_at_its_share_once_outgrown():
+    """
+    With 120 of 2500 members recent, the recent window keeps its 0.25 target, so each
+    recent member is drawn about 6.6 times as often as each old one.
+    """
+    m = _recent_and_old(2380)
+
+    assert m.shares == [0.25, 0.75]
+    probs = m.probs(np.array([0, 2499]))
+    assert np.allclose(probs, [0.25 / 120, 0.75 / 2380])
+    assert np.isclose(probs[0] / probs[1], 6.61, atol=0.01)
 
 
 def test_ramp_draws_match_probs():
