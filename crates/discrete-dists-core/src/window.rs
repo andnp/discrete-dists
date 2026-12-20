@@ -14,6 +14,15 @@ pub struct Window {
     pub p: f64,
 }
 
+/// How a window's mass `p` and member count `n` set its share of the draws.
+/// Shares are renormalized over the windows that hold positive weight.
+// `Fixed` must stay the first variant: it is the share of states pickled before rules existed.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum ShareRule {
+    /// Share `p`.
+    Fixed,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct WindowMixture {
     windows: Vec<Window>,
@@ -27,6 +36,7 @@ pub struct WindowMixture {
     generations: Vec<u64>,
     crossings: BinaryHeap<Crossing>,
     cursor: f64,
+    share: ShareRule,
 }
 
 // Min-heap on `at`: BinaryHeap is a max-heap, so the comparison is reversed.
@@ -140,12 +150,15 @@ impl WindowMixture {
             generations: vec![0; n],
             crossings: BinaryHeap::new(),
             cursor,
+            share: ShareRule::Fixed,
         })
     }
 
-    // Unnormalized: the mixture renormalizes them over the windows holding weight.
+    // Unnormalized: the mixture renormalizes them, so `Fixed` keeps the exact floats it had before rules existed.
     fn raw_shares(&self) -> Vec<f64> {
-        self.windows.iter().map(|w| w.p).collect()
+        match self.share {
+            ShareRule::Fixed => self.windows.iter().map(|w| w.p).collect(),
+        }
     }
 
     pub fn cursor(&self) -> f64 {

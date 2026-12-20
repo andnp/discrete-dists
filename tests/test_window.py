@@ -1,4 +1,5 @@
 import pickle
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -137,3 +138,20 @@ def test_seeded_sampling_is_reproducible():
     m.insert([0, 1, 2, 3], [0.0, 0.0, -10.0, -10.0], [1.0, 2.0, 1.0, 1.0])
 
     np.testing.assert_array_equal(m.sample(Rng(7), 50), m.sample(Rng(7), 50))
+
+
+def test_pickle_from_v2_1_0_loads_and_advances():
+    """
+    Pickles written by the released 2.1.0 wheel must keep loading after the
+    state gains fields; the fixture pins the bytes a real 2.1.0 install writes.
+    """
+    path = Path(__file__).parent / "fixtures" / "window_mixture_v2_1_0.pkl"
+    with open(path, "rb") as f:
+        m = pickle.load(f)
+
+    assert m.counts == [1, 2]
+    decayed = np.array([2.0 * 0.5**2, 4.0 * 0.5**3])
+    assert np.allclose(m.probs(np.arange(4)), [0.75, *(0.25 * decayed / decayed.sum()), 0.0])
+
+    m.advance(10.0)
+    assert m.counts == [0, 3]
