@@ -21,6 +21,10 @@ pub struct Window {
 pub enum ShareRule {
     /// Share `p`.
     Fixed,
+    /// Share `p * min(1, n / min_count)`, so sparse windows ramp up to `p`.
+    Ramp { min_count: f64 },
+    /// Share `p * n^alpha`, from `p` at `alpha = 0` to proportional to `n` at `alpha = 1`.
+    Power { alpha: f64 },
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -121,6 +125,20 @@ fn validate_windows(windows: &[Window]) -> Result<(), TreeError> {
     Ok(())
 }
 
+fn validate_share(share: ShareRule) -> Result<(), TreeError> {
+    match share {
+        ShareRule::Fixed => Ok(()),
+        ShareRule::Ramp { min_count } if min_count.is_finite() && min_count > 0.0 => Ok(()),
+        ShareRule::Ramp { min_count } => Err(invalid(format!(
+            "ramp min_count {min_count} must be finite and positive"
+        ))),
+        ShareRule::Power { alpha } if (0.0..=1.0).contains(&alpha) => Ok(()),
+        ShareRule::Power { alpha } => {
+            Err(invalid(format!("power alpha {alpha} must lie in [0, 1]")))
+        }
+    }
+}
+
 impl WindowMixture {
     pub fn new(size: u32, windows: Vec<Window>, cursor: f64) -> Result<Self, TreeError> {
         validate_windows(&windows)?;
@@ -154,10 +172,27 @@ impl WindowMixture {
         })
     }
 
+    pub fn with_share(mut self, share: ShareRule) -> Result<Self, TreeError> {
+        validate_share(share)?;
+        self.share = share;
+        Ok(self)
+    }
+
+    pub fn share(&self) -> ShareRule {
+        self.share
+    }
+
     // Unnormalized: the mixture renormalizes them, so `Fixed` keeps the exact floats it had before rules existed.
     fn raw_shares(&self) -> Vec<f64> {
+        let scaled = |scale: &dyn Fn(f64) -> f64| {
+            iter::zip(&self.windows, &self.counts)
+                .map(|(w, &n)| w.p * scale(n as f64))
+                .collect()
+        };
         match self.share {
             ShareRule::Fixed => self.windows.iter().map(|w| w.p).collect(),
+            ShareRule::Ramp { min_count } => scaled(&|n| (n / min_count).min(1.0)),
+            ShareRule::Power { alpha } => scaled(&|n| n.powf(alpha)),
         }
     }
 
