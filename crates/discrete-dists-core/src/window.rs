@@ -1126,6 +1126,58 @@ mod tests {
         assert_close(&mixture.shares(), &[0.1, 0.45, 0.45]);
     }
 
+    // 120 recent members against a growing tail, with the recent window targeting a quarter.
+    fn recent_and_old(n_old: usize) -> WindowMixture {
+        let windows = vec![window(0.0, 120.0, 0.25), window(120.0, f64::INFINITY, 0.75)];
+        let mut stamps = vec![0.0; 120];
+        stamps.extend(vec![-120.0; n_old]);
+        mixture_with(ShareRule::FloorFirst, windows, &stamps)
+    }
+
+    #[test]
+    fn floor_first_stays_uniform_while_first_window_exceeds_its_share() {
+        let mixture = recent_and_old(130);
+        assert_close(&mixture.shares(), &[0.48, 0.52]);
+        assert_close(&probs_of(&mixture, 250), &[1.0 / 250.0; 250]);
+    }
+
+    #[test]
+    fn floor_first_holds_first_window_at_its_share_once_outgrown() {
+        let mixture = recent_and_old(2380);
+        assert_eq!(mixture.shares(), [0.25, 0.75]);
+
+        // Each recent member is drawn about 6.6 times as often as each old one.
+        let probs = probs_of(&mixture, 2500);
+        assert_close(&[probs[0], probs[2499]], &[0.25 / 120.0, 0.75 / 2380.0]);
+    }
+
+    #[test]
+    fn floor_first_splits_the_rest_in_proportion_to_p() {
+        let windows = vec![
+            window(0.0, 1.0, 0.2),
+            window(1.0, 2.0, 0.2),
+            window(2.0, f64::INFINITY, 0.6),
+        ];
+        let mut stamps = vec![0.0; 5];
+        stamps.extend([-1.0; 3]);
+        stamps.extend([-2.0; 2]);
+        let mixture = mixture_with(ShareRule::FloorFirst, windows, &stamps);
+
+        // Window 0 is raised from 0.2 to 0.5; windows 1 and 2 split the other 0.5 as 1 : 3.
+        assert_close(&mixture.shares(), &[0.5, 0.125, 0.375]);
+    }
+
+    #[test]
+    fn floor_first_without_first_window_weight_uses_fixed_shares() {
+        let windows = vec![
+            window(0.0, 1.0, 0.5),
+            window(1.0, 2.0, 0.25),
+            window(2.0, f64::INFINITY, 0.25),
+        ];
+        let mixture = mixture_with(ShareRule::FloorFirst, windows, &[-1.0, -2.0, -2.0, -2.0]);
+        assert_close(&mixture.shares(), &[0.0, 0.5, 0.5]);
+    }
+
     #[test]
     fn count_rules_ignore_windows_without_weight() {
         let windows = vec![window(0.0, 10.0, 0.5), window(10.0, f64::INFINITY, 0.5)];
@@ -1180,6 +1232,7 @@ mod tests {
         prop_oneof![
             Just(ShareRule::Fixed),
             Just(ShareRule::CappedByUniform),
+            Just(ShareRule::FloorFirst),
             quarters(1, 16).prop_map(|min_count| ShareRule::Ramp { min_count }),
             quarters(0, 4).prop_map(|alpha| ShareRule::Power { alpha }),
         ]
