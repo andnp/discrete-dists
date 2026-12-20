@@ -994,6 +994,124 @@ mod tests {
         assert_eq!(plain.masses(), [4.0]);
     }
 
+    fn mixture_with(share: ShareRule, windows: Vec<Window>, stamps: &[f64]) -> WindowMixture {
+        let elements: Vec<i64> = (0..stamps.len() as i64).collect();
+        let mut mixture = WindowMixture::new(stamps.len() as u32, windows, 0.0)
+            .unwrap()
+            .with_share(share)
+            .unwrap();
+        mixture
+            .insert(&elements, stamps, &vec![1.0; stamps.len()])
+            .unwrap();
+        mixture
+    }
+
+    // Window 0 holds one element and window 1 holds three.
+    fn one_and_three(share: ShareRule, p: [f64; 2]) -> WindowMixture {
+        let windows = vec![window(0.0, 10.0, p[0]), window(10.0, f64::INFINITY, p[1])];
+        mixture_with(share, windows, &[0.0, -10.0, -10.0, -10.0])
+    }
+
+    #[test]
+    fn with_share_rejects_invalid_parameters() {
+        let rules = [
+            ShareRule::Ramp { min_count: 0.0 },
+            ShareRule::Ramp {
+                min_count: f64::INFINITY,
+            },
+            ShareRule::Ramp {
+                min_count: f64::NAN,
+            },
+            ShareRule::Power { alpha: -0.5 },
+            ShareRule::Power { alpha: 1.5 },
+            ShareRule::Power { alpha: f64::NAN },
+        ];
+        for rule in rules {
+            let mixture = WindowMixture::new(1, vec![window(0.0, 1.0, 1.0)], 0.0).unwrap();
+            assert_invalid(mixture.with_share(rule));
+        }
+    }
+
+    #[test]
+    fn fixed_shares_ignore_counts() {
+        let mixture = one_and_three(ShareRule::Fixed, [0.75, 0.25]);
+        assert_close(&mixture.shares(), &[0.75, 0.25]);
+    }
+
+    #[test]
+    fn ramp_scales_share_until_window_reaches_min_count() {
+        let mixture = one_and_three(ShareRule::Ramp { min_count: 2.0 }, [0.5, 0.5]);
+        assert_close(&mixture.shares(), &[1.0 / 3.0, 2.0 / 3.0]);
+        assert_close(
+            &probs_of(&mixture, 4),
+            &[1.0 / 3.0, 2.0 / 9.0, 2.0 / 9.0, 2.0 / 9.0],
+        );
+    }
+
+    #[test]
+    fn power_moves_from_fixed_to_proportional_to_counts() {
+        let fixed = one_and_three(ShareRule::Power { alpha: 0.0 }, [0.75, 0.25]);
+        assert_close(&fixed.shares(), &[0.75, 0.25]);
+
+        let half = one_and_three(ShareRule::Power { alpha: 0.5 }, [0.75, 0.25]);
+        let boosted = 0.25 * 3f64.sqrt();
+        assert_close(
+            &half.shares(),
+            &[0.75 / (0.75 + boosted), boosted / (0.75 + boosted)],
+        );
+
+        let uniform = one_and_three(ShareRule::Power { alpha: 1.0 }, [0.5, 0.5]);
+        assert_close(&probs_of(&uniform, 4), &[0.25; 4]);
+    }
+
+    #[test]
+    fn capped_by_uniform_caps_small_window_until_it_holds_its_share() {
+        let small = one_and_three(ShareRule::CappedByUniform, [0.75, 0.25]);
+        assert_close(&small.shares(), &[0.25, 0.75]);
+
+        let filled = one_and_three(ShareRule::CappedByUniform, [0.25, 0.75]);
+        assert_close(&filled.shares(), &[0.25, 0.75]);
+    }
+
+    #[test]
+    fn capped_by_uniform_spreads_slack_in_proportion_to_p() {
+        let windows = vec![
+            window(0.0, 1.0, 0.5),
+            window(1.0, 2.0, 0.25),
+            window(2.0, f64::INFINITY, 0.25),
+        ];
+        let mut stamps = vec![0.0];
+        stamps.extend([-1.0; 4]);
+        stamps.extend([-2.0; 5]);
+        let mixture = mixture_with(ShareRule::CappedByUniform, windows, &stamps);
+
+        // Window 0 is capped from 0.5 to 0.1; windows 1 and 2 split the 0.4 slack equally.
+        assert_close(&mixture.shares(), &[0.1, 0.45, 0.45]);
+    }
+
+    #[test]
+    fn count_rules_ignore_windows_without_weight() {
+        let windows = vec![window(0.0, 10.0, 0.5), window(10.0, f64::INFINITY, 0.5)];
+        let mut mixture = mixture_with(ShareRule::CappedByUniform, windows, &[0.0, -10.0, -10.0]);
+        mixture.update(&[1, 2], &[0.0, 0.0]).unwrap();
+
+        assert_eq!(mixture.counts(), [1, 2]);
+        assert_close(&mixture.shares(), &[1.0, 0.0]);
+        assert_close(&probs_of(&mixture, 3), &[1.0, 0.0, 0.0]);
+    }
+
+    #[test]
+    fn serde_round_trip_preserves_share_rule() {
+        let config = bincode::config::standard();
+        let mixture = one_and_three(ShareRule::Ramp { min_count: 2.0 }, [0.5, 0.5]);
+
+        let bytes = bincode::serde::encode_to_vec(&mixture, config).unwrap();
+        let (restored, _): (WindowMixture, usize) =
+            bincode::serde::decode_from_slice(&bytes, config).unwrap();
+        assert_eq!(restored.share(), ShareRule::Ramp { min_count: 2.0 });
+        assert_eq!(probs_of(&restored, 4), probs_of(&mixture, 4));
+    }
+
     #[derive(Clone, Debug)]
     enum Op {
         Insert(i64, f64, f64),
