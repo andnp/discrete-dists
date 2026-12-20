@@ -99,9 +99,17 @@ class WindowMixture:
     cursor: float
     counts: list[int]
     masses: list[float]
+    share: tuple[str, float]
+    shares: list[float]
     is_defunct: bool
 
-    def __new__(cls, size: int, windows: Sequence[tuple[float, float, float | None, float]], cursor: float): ...
+    def __new__(
+        cls,
+        size: int,
+        windows: Sequence[tuple[float, float, float | None, float]],
+        cursor: float,
+        share: tuple[str, float] | None = None,
+    ): ...
     def __getnewargs__(self) -> tuple[int, list[tuple[float, float, float | None, float]], float]: ...
     def __getstate__(self) -> bytes: ...
     def __setstate__(self, state: bytes): ...

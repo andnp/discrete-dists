@@ -7,6 +7,28 @@ use pyo3::exceptions::PyValueError;
 use pyo3::{prelude::*, types::PyBytes};
 
 type WindowSpec = (f64, f64, Option<f64>, f64);
+type ShareSpec = (String, f64);
+
+fn share_rule((kind, x): ShareSpec) -> PyResult<ShareRule> {
+    match kind.as_str() {
+        "fixed" => Ok(ShareRule::Fixed),
+        "capped_by_uniform" => Ok(ShareRule::CappedByUniform),
+        "ramp" => Ok(ShareRule::Ramp { min_count: x }),
+        "power" => Ok(ShareRule::Power { alpha: x }),
+        _ => Err(PyValueError::new_err(format!(
+            "unknown share rule {kind:?}"
+        ))),
+    }
+}
+
+fn share_spec(rule: ShareRule) -> ShareSpec {
+    match rule {
+        ShareRule::Fixed => ("fixed".into(), 0.0),
+        ShareRule::CappedByUniform => ("capped_by_uniform".into(), 0.0),
+        ShareRule::Ramp { min_count } => ("ramp".into(), min_count),
+        ShareRule::Power { alpha } => ("power".into(), alpha),
+    }
+}
 
 #[pyclass(module = "discrete_dists.rust")]
 pub struct WindowMixture {
@@ -16,7 +38,13 @@ pub struct WindowMixture {
 #[pymethods]
 impl WindowMixture {
     #[new]
-    fn new(size: u32, windows: Vec<WindowSpec>, cursor: f64) -> PyResult<Self> {
+    #[pyo3(signature = (size, windows, cursor, share=None))]
+    fn new(
+        size: u32,
+        windows: Vec<WindowSpec>,
+        cursor: f64,
+        share: Option<ShareSpec>,
+    ) -> PyResult<Self> {
         let windows = windows
             .into_iter()
             .map(|(min_age, max_age, half_life, p)| Window {
@@ -26,7 +54,10 @@ impl WindowMixture {
                 p,
             })
             .collect();
-        let inner = CoreWindowMixture::new(size, windows, cursor).map_err(to_py_err)?;
+        let share = share.map_or(Ok(ShareRule::Fixed), share_rule)?;
+        let inner = CoreWindowMixture::new(size, windows, cursor)
+            .and_then(|m| m.with_share(share))
+            .map_err(to_py_err)?;
 
         Ok(WindowMixture { inner })
     }
@@ -44,6 +75,16 @@ impl WindowMixture {
     #[getter]
     fn masses(&self) -> Vec<f64> {
         self.inner.masses()
+    }
+
+    #[getter]
+    fn share(&self) -> ShareSpec {
+        share_spec(self.inner.share())
+    }
+
+    #[getter]
+    fn shares(&self) -> Vec<f64> {
+        self.inner.shares()
     }
 
     #[getter]
