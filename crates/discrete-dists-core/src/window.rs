@@ -29,6 +29,10 @@ pub enum ShareRule {
     Ramp { min_count: f64 },
     /// Share `p * n^alpha`, from `p` at `alpha = 0` to proportional to `n` at `alpha = 1`.
     Power { alpha: f64 },
+    /// The first window gets `max(p, n / N)`, with `N` and `p` as for `CappedByUniform`; the others
+    /// split the rest in proportion to `p`. A recent first window is thus never drawn below uniform,
+    /// and two windows stay uniform until the first holds fewer than `p * N` members.
+    FloorFirst,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -167,9 +171,38 @@ fn capped_by_uniform(windows: &[Window], counts: &[u64], live: &[bool]) -> Vec<f
         .collect()
 }
 
+fn floor_first(windows: &[Window], counts: &[u64], live: &[bool]) -> Vec<f64> {
+    let total = |of: &dyn Fn(usize) -> f64| (0..windows.len()).filter(|&k| live[k]).map(of).sum();
+    let p_total: f64 = total(&|k| windows[k].p);
+    let n_total: f64 = total(&|k| counts[k] as f64);
+    if p_total <= 0.0 {
+        return vec![0.0; windows.len()];
+    }
+    let (fixed_first, first) = if live[0] {
+        let fixed = windows[0].p / p_total;
+        (fixed, fixed.max(counts[0] as f64 / n_total))
+    } else {
+        (0.0, 0.0)
+    };
+    let rest = 1.0 - fixed_first;
+    let scale = if rest > 0.0 {
+        (1.0 - first) / rest
+    } else {
+        0.0
+    };
+
+    (0..windows.len())
+        .map(|k| match (live[k], k) {
+            (false, _) => 0.0,
+            (true, 0) => first,
+            (true, _) => windows[k].p / p_total * scale,
+        })
+        .collect()
+}
+
 fn validate_share(share: ShareRule) -> Result<(), TreeError> {
     match share {
-        ShareRule::Fixed | ShareRule::CappedByUniform => Ok(()),
+        ShareRule::Fixed | ShareRule::CappedByUniform | ShareRule::FloorFirst => Ok(()),
         ShareRule::Ramp { min_count } if min_count.is_finite() && min_count > 0.0 => Ok(()),
         ShareRule::Ramp { min_count } => Err(invalid(format!(
             "ramp min_count {min_count} must be finite and positive"
@@ -249,6 +282,10 @@ impl WindowMixture {
             ShareRule::CappedByUniform => {
                 let live: Vec<bool> = self.trees.iter().map(|t| t.total() > 0.0).collect();
                 capped_by_uniform(&self.windows, &self.counts, &live)
+            }
+            ShareRule::FloorFirst => {
+                let live: Vec<bool> = self.trees.iter().map(|t| t.total() > 0.0).collect();
+                floor_first(&self.windows, &self.counts, &live)
             }
             ShareRule::Ramp { min_count } => scaled(&|n| (n / min_count).min(1.0)),
             ShareRule::Power { alpha } => scaled(&|n| n.powf(alpha)),
@@ -1230,7 +1267,16 @@ mod tests {
                     ShareRule::Ramp { min_count } => fixed(k) * (n / min_count).min(1.0),
                     ShareRule::Power { alpha } => fixed(k) * n.powf(alpha),
                     ShareRule::CappedByUniform => fixed(k).min(uniform(k)),
+                    ShareRule::FloorFirst if k == 0 => fixed(k).max(uniform(k)),
+                    ShareRule::FloorFirst => fixed(k),
                 };
+            }
+            if self.share == ShareRule::FloorFirst {
+                let others: f64 = raw[1..].iter().sum();
+                if others > 0.0 {
+                    let scale = (1.0 - raw[0]) / others;
+                    raw[1..].iter_mut().for_each(|r| *r *= scale);
+                }
             }
             if self.share == ShareRule::CappedByUniform {
                 let uncapped: Vec<usize> = live

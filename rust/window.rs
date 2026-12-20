@@ -15,6 +15,7 @@ fn share_rule((kind, x): ShareSpec) -> PyResult<ShareRule> {
         "capped_by_uniform" => Ok(ShareRule::CappedByUniform),
         "ramp" => Ok(ShareRule::Ramp { min_count: x }),
         "power" => Ok(ShareRule::Power { alpha: x }),
+        "floor_first" => Ok(ShareRule::FloorFirst),
         _ => Err(PyValueError::new_err(format!(
             "unknown share rule {kind:?}"
         ))),
@@ -27,6 +28,7 @@ fn share_spec(rule: ShareRule) -> ShareSpec {
         ShareRule::CappedByUniform => ("capped_by_uniform".into(), 0.0),
         ShareRule::Ramp { min_count } => ("ramp".into(), min_count),
         ShareRule::Power { alpha } => ("power".into(), alpha),
+        ShareRule::FloorFirst => ("floor_first".into(), 0.0),
     }
 }
 
