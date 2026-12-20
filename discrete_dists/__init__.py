@@ -8,16 +8,29 @@ from discrete_dists.reservoir import WeightedReservoir
 from discrete_dists.rust import Rng
 from discrete_dists.uniform import Uniform
 from discrete_dists.uniform_set import UniformSet
-from discrete_dists.window import Window, WindowMixture
+from discrete_dists.window import (
+    CappedByUniform,
+    Fixed,
+    Power,
+    Ramp,
+    ShareRule,
+    Window,
+    WindowMixture,
+)
 
 __all__ = [
     "Alias",
+    "CappedByUniform",
     "Categorical",
     "Distribution",
+    "Fixed",
     "MixtureDistribution",
+    "Power",
     "Prioritized",
     "Proportional",
+    "Ramp",
     "Rng",
+    "ShareRule",
     "SubDistribution",
     "Support",
     "Uniform",

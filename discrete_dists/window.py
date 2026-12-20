@@ -22,20 +22,78 @@ class Window:
     half_life: float | None = None
 
 
+@dataclass(frozen=True)
+class Fixed:
+    """Each window draws its share `p`."""
+
+
+@dataclass(frozen=True)
+class CappedByUniform:
+    """
+    A window draws `min(p, n / N)`, with `n` its members and `N` the members of all windows;
+    the share freed by the cap goes to the other windows in proportion to `p`.
+    """
+
+
+@dataclass(frozen=True)
+class Ramp:
+    """A window draws `p * min(1, n / min_count)`, ramping up as it fills."""
+    min_count: float
+
+
+@dataclass(frozen=True)
+class Power:
+    """A window draws `p * n ** alpha`: `p` at `alpha = 0`, proportional to `n` at `alpha = 1`."""
+    alpha: float
+
+
+ShareRule = Fixed | CappedByUniform | Ramp | Power
+
+
+def _share_spec(share: ShareRule):
+    match share:
+        case Fixed():
+            return ("fixed", 0.0)
+        case CappedByUniform():
+            return ("capped_by_uniform", 0.0)
+        case Ramp(min_count):
+            return ("ramp", float(min_count))
+        case Power(alpha):
+            return ("power", float(alpha))
+
+
+def _share_rule(kind: str, x: float) -> ShareRule:
+    if kind == "capped_by_uniform":
+        return CappedByUniform()
+    if kind == "ramp":
+        return Ramp(x)
+    if kind == "power":
+        return Power(x)
+    return Fixed()
+
+
 class WindowMixture(Distribution):
     """
     Weights elements by how long ago they were stamped.
 
     Stamps and the cursor live on any monotone axis (seconds, steps, ...).
     Advancing the cursor moves elements between windows in Rust.
+    `share` sets how each window's `p` and member count become its share of the draws.
     """
-    def __init__(self, size: int, windows: Sequence[Window], cursor: float = 0.0):
+    def __init__(
+        self,
+        size: int,
+        windows: Sequence[Window],
+        cursor: float = 0.0,
+        share: ShareRule = Fixed(),
+    ):
         super().__init__()
 
         self._inner = _RustWindowMixture(
             size,
             [(w.min_age, w.max_age, w.half_life, w.p) for w in windows],
             cursor,
+            _share_spec(share),
         )
 
     @property
@@ -51,6 +109,15 @@ class WindowMixture(Distribution):
     def masses(self) -> list[float]:
         """Total weight in each window, decayed to the cursor."""
         return self._inner.masses
+
+    @property
+    def share(self) -> ShareRule:
+        return _share_rule(*self._inner.share)
+
+    @property
+    def shares(self) -> list[float]:
+        """Each window's share of the draws now; 0 for windows without weight."""
+        return self._inner.shares
 
     @property
     def is_defunct(self) -> bool:
