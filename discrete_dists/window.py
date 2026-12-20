@@ -47,7 +47,15 @@ class Power:
     alpha: float
 
 
-ShareRule = Fixed | CappedByUniform | Ramp | Power
+@dataclass(frozen=True)
+class FloorFirst:
+    """
+    The first window draws `max(p, n / N)`, with `n` its members and `N` the members of all windows;
+    the other windows split the rest in proportion to `p`.
+    """
+
+
+ShareRule = Fixed | CappedByUniform | Ramp | Power | FloorFirst
 
 
 def _share_spec(share: ShareRule):
@@ -60,6 +68,8 @@ def _share_spec(share: ShareRule):
             return ("ramp", float(min_count))
         case Power(alpha):
             return ("power", float(alpha))
+        case FloorFirst():
+            return ("floor_first", 0.0)
 
 
 def _share_rule(kind: str, x: float) -> ShareRule:
@@ -69,6 +79,8 @@ def _share_rule(kind: str, x: float) -> ShareRule:
         return Ramp(x)
     if kind == "power":
         return Power(x)
+    if kind == "floor_first":
+        return FloorFirst()
     return Fixed()
 
 
