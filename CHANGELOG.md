@@ -1,3 +1,18 @@
+## 2.2.0 (2026-12-20)
+
+### Feat
+
+- **window**: expose share rules in Python
+- **bindings**: accept a share rule in WindowMixture
+- **window**: report effective window shares
+- **window**: add CappedByUniform share rule
+- **window**: add Ramp and Power share rules
+- **window**: store a ShareRule on WindowMixture
+
+### Refactor
+
+- **window**: weigh mixture parts by raw_shares
+
 ## 2.1.0 (2026-12-19)
 
 ### Feat
