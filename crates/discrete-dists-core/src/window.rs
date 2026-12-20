@@ -224,6 +224,19 @@ impl WindowMixture {
         self.share
     }
 
+    /// Each window's share of the draws, normalized over windows holding positive weight; 0 for the rest.
+    pub fn shares(&self) -> Vec<f64> {
+        let raw: Vec<f64> = iter::zip(self.raw_shares(), &self.trees)
+            .map(|(s, tree)| if tree.total() > 0.0 { s } else { 0.0 })
+            .collect();
+        let total: f64 = raw.iter().sum();
+        if total <= 0.0 {
+            return vec![0.0; raw.len()];
+        }
+
+        raw.into_iter().map(|s| s / total).collect()
+    }
+
     // Unnormalized: the mixture renormalizes them, so `Fixed` keeps the exact floats it had before rules existed.
     fn raw_shares(&self) -> Vec<f64> {
         let scaled = |scale: &dyn Fn(f64) -> f64| {
