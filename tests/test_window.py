@@ -4,7 +4,16 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from discrete_dists import Rng, Window, WindowMixture
+from discrete_dists import (
+    CappedByUniform,
+    Fixed,
+    Power,
+    Ramp,
+    Rng,
+    ShareRule,
+    Window,
+    WindowMixture,
+)
 
 
 def test_element_moves_to_next_window_when_cursor_crosses_boundary():
@@ -140,15 +149,103 @@ def test_seeded_sampling_is_reproducible():
     np.testing.assert_array_equal(m.sample(Rng(7), 50), m.sample(Rng(7), 50))
 
 
+# Share rules
+
+
+def _one_and_three(share: ShareRule):
+    m = WindowMixture(4, [Window(0, 10, p=0.75), Window(10, np.inf, p=0.25)], share=share)
+    m.insert([0, 1, 2, 3], [0.0, -10.0, -10.0, -10.0], [1.0, 1.0, 1.0, 1.0])
+    return m
+
+
+def test_fixed_share_is_the_default():
+    """
+    Without a rule each window draws its `p`, whatever its member count.
+    """
+    m = _one_and_three(Fixed())
+
+    assert WindowMixture(1, [Window()]).share == Fixed()
+    assert np.allclose(m.shares, [0.75, 0.25])
+    assert np.allclose(m.probs(np.arange(4)), [0.75, 0.25 / 3, 0.25 / 3, 0.25 / 3])
+
+
+@pytest.mark.parametrize(
+    ("share", "expected"),
+    [
+        (CappedByUniform(), [0.25, 0.75]),
+        (Ramp(2.0), [0.375 / 0.625, 0.25 / 0.625]),
+        (Power(0.0), [0.75, 0.25]),
+        (Power(1.0), [0.5, 0.5]),
+    ],
+)
+def test_count_aware_rules_set_window_shares(share: ShareRule, expected: list[float]):
+    """
+    A one-member window with p = 0.75 beside a three-member window with p = 0.25:
+    capping drops the small window to uniform, the ramp halves it,
+    and Power moves from the fixed shares to shares weighted by count.
+    """
+    m = _one_and_three(share)
+
+    assert m.share == share
+    assert np.allclose(m.shares, expected)
+    assert np.allclose(m.probs(np.arange(4)), [expected[0]] + [expected[1] / 3] * 3)
+
+
+def test_capped_by_uniform_takes_share_back_as_window_fills():
+    """
+    Once a window holds at least `p` of the members, it draws exactly `p` again.
+    """
+    m = WindowMixture(8, [Window(0, 10, p=0.5), Window(10, np.inf, p=0.5)], share=CappedByUniform())
+    m.insert([0, 1, 2, 3], [-10.0] * 4, [1.0] * 4)
+    m.insert([4], [0.0], [1.0])
+    assert np.allclose(m.shares, [0.2, 0.8])
+
+    m.insert([5, 6, 7], [0.0] * 3, [1.0] * 3)
+    assert np.allclose(m.shares, [0.5, 0.5])
+
+
+def test_ramp_draws_match_probs():
+    """
+    Sampling uses the same count-aware shares that `probs` reports.
+    """
+    m = _one_and_three(Ramp(2.0))
+
+    draws = m.sample(Rng(3), 40_000)
+    freq = np.bincount(draws, minlength=4) / len(draws)
+    assert np.allclose(freq, m.probs(np.arange(4)), atol=0.01)
+
+
+@pytest.mark.parametrize("share", [Ramp(0.0), Ramp(np.inf), Power(-0.5), Power(1.5)])
+def test_invalid_share_parameters_raise_value_error(share: ShareRule):
+    """
+    Ramp needs a finite positive min_count and Power an alpha in [0, 1].
+    """
+    with pytest.raises(ValueError):
+        WindowMixture(4, [Window()], share=share)
+
+
+def test_share_rule_round_trips_through_pickle():
+    """
+    A pickled mixture keeps its rule and the shares it gives.
+    """
+    m = _one_and_three(Ramp(2.0))
+
+    restored = pickle.loads(pickle.dumps(m))
+    assert restored.share == Ramp(2.0)
+    assert np.allclose(restored.probs(np.arange(4)), m.probs(np.arange(4)))
+
+
 def test_pickle_from_v2_1_0_loads_and_advances():
     """
     Pickles written by the released 2.1.0 wheel must keep loading after the
-    state gains fields; the fixture pins the bytes a real 2.1.0 install writes.
+    state gains fields, with the fixed shares they were written under; the
+    fixture pins the bytes a real 2.1.0 install writes.
     """
     path = Path(__file__).parent / "fixtures" / "window_mixture_v2_1_0.pkl"
     with open(path, "rb") as f:
         m = pickle.load(f)
 
+    assert m.share == Fixed()
     assert m.counts == [1, 2]
     decayed = np.array([2.0 * 0.5**2, 4.0 * 0.5**3])
     assert np.allclose(m.probs(np.arange(4)), [0.75, *(0.25 * decayed / decayed.sum()), 0.0])
