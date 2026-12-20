@@ -21,6 +21,10 @@ pub struct Window {
 pub enum ShareRule {
     /// Share `p`.
     Fixed,
+    /// Share `min(p, n / N)`, with `N` the members of all weighted windows and `p` normalized over them;
+    /// the share the caps free goes to the uncapped windows in proportion to `p`. A window with
+    /// fewer than `p * N` members is thus never drawn above uniform, and one with more gets at least `p`.
+    CappedByUniform,
     /// Share `p * min(1, n / min_count)`, so sparse windows ramp up to `p`.
     Ramp { min_count: f64 },
     /// Share `p * n^alpha`, from `p` at `alpha = 0` to proportional to `n` at `alpha = 1`.
@@ -125,9 +129,47 @@ fn validate_windows(windows: &[Window]) -> Result<(), TreeError> {
     Ok(())
 }
 
+fn capped_by_uniform(windows: &[Window], counts: &[u64], live: &[bool]) -> Vec<f64> {
+    let k_all = 0..windows.len();
+    let p_total: f64 = k_all
+        .clone()
+        .filter(|&k| live[k])
+        .map(|k| windows[k].p)
+        .sum();
+    let n_total: f64 = k_all
+        .clone()
+        .filter(|&k| live[k])
+        .map(|k| counts[k] as f64)
+        .sum();
+    if p_total <= 0.0 {
+        return vec![0.0; windows.len()];
+    }
+    let fixed = |k: usize| windows[k].p / p_total;
+    let uniform = |k: usize| counts[k] as f64 / n_total;
+    let capped = |k: usize| uniform(k) < fixed(k);
+
+    let (mut slack, mut free) = (0.0, 0.0);
+    for k in k_all.clone().filter(|&k| live[k]) {
+        if capped(k) {
+            slack += fixed(k) - uniform(k);
+        } else {
+            free += fixed(k);
+        }
+    }
+    let boost = if free > 0.0 { 1.0 + slack / free } else { 1.0 };
+
+    k_all
+        .map(|k| match (live[k], capped(k)) {
+            (false, _) => 0.0,
+            (true, true) => uniform(k),
+            (true, false) => fixed(k) * boost,
+        })
+        .collect()
+}
+
 fn validate_share(share: ShareRule) -> Result<(), TreeError> {
     match share {
-        ShareRule::Fixed => Ok(()),
+        ShareRule::Fixed | ShareRule::CappedByUniform => Ok(()),
         ShareRule::Ramp { min_count } if min_count.is_finite() && min_count > 0.0 => Ok(()),
         ShareRule::Ramp { min_count } => Err(invalid(format!(
             "ramp min_count {min_count} must be finite and positive"
@@ -191,6 +233,10 @@ impl WindowMixture {
         };
         match self.share {
             ShareRule::Fixed => self.windows.iter().map(|w| w.p).collect(),
+            ShareRule::CappedByUniform => {
+                let live: Vec<bool> = self.trees.iter().map(|t| t.total() > 0.0).collect();
+                capped_by_uniform(&self.windows, &self.counts, &live)
+            }
             ShareRule::Ramp { min_count } => scaled(&|n| (n / min_count).min(1.0)),
             ShareRule::Power { alpha } => scaled(&|n| n.powf(alpha)),
         }
