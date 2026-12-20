@@ -289,3 +289,18 @@ def test_pickle_from_v2_1_0_loads_and_advances():
 
     m.advance(10.0)
     assert m.counts == [0, 3]
+
+
+def test_pickle_from_v2_2_0_keeps_its_share_rule():
+    """
+    Pickles written by the released 2.2.0 wheel must keep their rule as later rules are
+    appended; the fixture pins the bytes a real 2.2.0 install writes under Power(0.5).
+    """
+    path = Path(__file__).parent / "fixtures" / "window_mixture_v2_2_0.pkl"
+    with open(path, "rb") as f:
+        m = pickle.load(f)
+
+    assert m.share == Power(0.5)
+    recent, old = 0.75, 0.25 * np.sqrt(2)
+    expected = [recent, old / 2, old / 2, 0.0]
+    assert np.allclose(m.probs(np.arange(4)), np.array(expected) / (recent + old))
