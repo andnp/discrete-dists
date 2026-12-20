@@ -111,15 +111,6 @@ fn validate_windows(windows: &[Window]) -> Result<(), TreeError> {
     Ok(())
 }
 
-fn parts<'a>(
-    windows: &[Window],
-    views: &'a [Proportional<&'a Tree>],
-) -> Vec<(&'a dyn Distribution, f64)> {
-    iter::zip(views, windows)
-        .map(|(view, w)| (view as &dyn Distribution, w.p))
-        .collect()
-}
-
 impl WindowMixture {
     pub fn new(size: u32, windows: Vec<Window>, cursor: f64) -> Result<Self, TreeError> {
         validate_windows(&windows)?;
@@ -152,6 +143,11 @@ impl WindowMixture {
         })
     }
 
+    // Unnormalized: the mixture renormalizes them over the windows holding weight.
+    fn raw_shares(&self) -> Vec<f64> {
+        self.windows.iter().map(|w| w.p).collect()
+    }
+
     pub fn cursor(&self) -> f64 {
         self.cursor
     }
@@ -181,6 +177,12 @@ impl WindowMixture {
         self.trees
             .iter()
             .map(|tree| Proportional::from_tree(0, tree))
+            .collect()
+    }
+
+    fn parts<'a>(&self, views: &'a [Proportional<&'a Tree>]) -> Vec<(&'a dyn Distribution, f64)> {
+        iter::zip(views, self.raw_shares())
+            .map(|(view, share)| (view as &dyn Distribution, share))
             .collect()
     }
 
@@ -411,22 +413,22 @@ impl WindowMixture {
 impl Distribution for WindowMixture {
     fn is_defunct(&self) -> bool {
         let views = self.views();
-        mixture::is_defunct(&parts(&self.windows, &views))
+        mixture::is_defunct(&self.parts(&views))
     }
 
     fn sample(&self, rng: &mut Rng, out: &mut [i64]) -> Result<(), TreeError> {
         let views = self.views();
-        mixture::sample(&parts(&self.windows, &views), rng, out)
+        mixture::sample(&self.parts(&views), rng, out)
     }
 
     fn stratified_sample(&self, rng: &mut Rng, out: &mut [i64]) -> Result<(), TreeError> {
         let views = self.views();
-        mixture::stratified_sample(&parts(&self.windows, &views), rng, out)
+        mixture::stratified_sample(&self.parts(&views), rng, out)
     }
 
     fn probs(&self, elements: &[i64], out: &mut [f64]) {
         let views = self.views();
-        mixture::probs(&parts(&self.windows, &views), elements, out)
+        mixture::probs(&self.parts(&views), elements, out)
     }
 }
 
@@ -437,7 +439,7 @@ impl WindowMixture {
         n: usize,
     ) -> Result<Vec<i64>, TreeError> {
         let views = self.views();
-        mixture::sample_without_replacement(&parts(&self.windows, &views), rng, n)
+        mixture::sample_without_replacement(&self.parts(&views), rng, n)
     }
 }
 
