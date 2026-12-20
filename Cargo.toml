@@ -2,7 +2,7 @@
 members = [".", "crates/discrete-dists-core"]
 
 [workspace.package]
-version = "2.2.0"
+version = "2.3.0"
 
 [package]
 name = "discrete-dists"

@@ -1,3 +1,10 @@
+## 2.3.0 (2026-12-20)
+
+### Feat
+
+- **window**: expose FloorFirst in Python
+- **window**: add FloorFirst share rule
+
 ## 2.2.0 (2026-12-20)
 
 ### Feat
